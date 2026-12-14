@@ -4,87 +4,99 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Plant QR Label Generator V1.9</title>
-    <!-- 1. Load Tailwind CSS -->
+    <title>QRit – Plant QR Label Generator V2.0</title>
+    <meta name="description" content="QRit: generate printable plant labels with QR codes.">
+
+    <!-- Tailwind (Play CDN) -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 2. PapaParse and QRCode.js moved to end of <body> -->
-    <!-- 3. Load Inter font -->
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-    <!-- ADDED: Load Anek Malayalam font for Common Name -->
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;600;700&display=swap">
-    <!-- 4. Dynamic Print Styles - this will be populated by JavaScript -->
+
+    <!-- Fonts: one request for both families, with early connections -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anek+Malayalam:wght@400;600;700&display=swap">
+
+    <!-- Page size / grid for printing; filled in by JavaScript -->
     <style id="print-styles"></style>
-    <!-- 5. Base Styles -->
+
     <style>
         body {
             font-family: 'Inter', sans-serif;
         }
 
-        /* Base styles for the generated label card */
+        /* ---------- Label card ---------- */
+        /* Colours come from CSS variables set on #label-output, so screen,
+           print, PNG and PDF all use the same source. */
         .label-card {
-            border: 2px solid #1f2937;
-            /* gray-800 */
+            box-sizing: border-box;
+            border: 2px solid var(--label-fg, #1f2937);
             border-radius: 0.5rem;
             padding: 0.75rem;
-            background-color: white;
+            background-color: var(--label-bg, #fff);
+            color: var(--label-fg, #1f2937);
             display: flex;
-            /* CHANGED */
             flex-direction: column;
-            /* ADDED */
             gap: 0.5rem;
-            /* CHANGED */
+            break-inside: avoid;
             page-break-inside: avoid;
-            /* Avoids breaking a label during printing */
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        .label-card.label-error {
+            background: #fef2f2;
+            color: #b91c1c;
+            border-color: #fca5a5;
+            text-align: center;
+        }
+
+        .institution-name-box {
+            text-align: center;
+            font-weight: 700;
+            font-size: 1rem;
+            border-bottom: 1px solid currentColor;
+            padding-bottom: 0.5rem;
         }
 
         .label-content-wrapper {
-            /* This new wrapper holds the text and QR code */
             display: grid;
             grid-template-columns: 1fr 100px;
-            /* Text content | QR Code */
             gap: 0.75rem;
             align-items: center;
             width: 100%;
+            flex: 1 1 auto;
         }
 
         .label-text {
             display: flex;
             flex-direction: column;
             gap: 0.25rem;
-            /* Reduced gap for new order */
             min-width: 0;
-            /* FIX: Prevents text overflow from breaking grid */
+            text-align: center;
         }
 
-        /* --- NEW ORDER --- */
+        .label-card * {
+            overflow-wrap: break-word;
+            word-break: break-word;
+        }
+
         .label-text .binomial-box {
             font-weight: 700;
             font-size: 1.125rem;
-            /* 18px */
             line-height: 1.4;
-            text-align: center;
-            overflow-wrap: break-word;
-            word-break: break-word;
         }
 
         .label-text .family-name,
         .label-text .common-name,
         .label-text .vernacular-name {
             font-size: 0.875rem;
-            /* 14px */
             line-height: 1.3;
-            text-align: center;
-            overflow-wrap: break-word;
-            word-break: break-word;
         }
 
         .label-text .common-name {
             font-family: 'Anek Malayalam', sans-serif;
-            /* Applied Anek Malayalam */
             font-weight: 600;
         }
-
-        /* --- END NEW ORDER --- */
 
         .label-qr-code {
             width: 100px;
@@ -94,1236 +106,1048 @@
             justify-content: center;
         }
 
-        .label-qr-code img {
+        .label-qr-code img,
+        .label-qr-code canvas {
             width: 100%;
             height: 100%;
             object-fit: contain;
         }
 
-        /* Footer Box */
         .footer-box {
-            border-top: 1px solid #d1d5db;
-            /* gray-300 */
+            border-top: 1px solid currentColor;
             padding-top: 0.5rem;
-            /* 8px */
-            margin-top: 0.5rem;
-            /* 8px */
         }
 
-        /* MODIFIED: Footer note for QRit - Smaller and italicized */
         .footer-note {
             text-align: center;
             font-size: 0.45rem;
-            /* Made slightly smaller */
             line-height: 1.2;
-            white-space: normal;
-            /* Allow wrapping */
             opacity: 0.85;
-            overflow-wrap: break-word;
-            word-break: break-word;
             font-style: italic;
-            /* Added italics */
+        }
+
+        /* ---------- Toast ---------- */
+        #toast {
+            transition: opacity .2s, transform .2s;
+        }
+
+        #toast.toast-hidden {
+            opacity: 0;
+            transform: translate(-50%, 1rem);
+            pointer-events: none;
+        }
+
+        /* ---------- Print (static part) ---------- */
+        @media print {
+            body {
+                background: #fff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            #controls-block,
+            #label-output-placeholder,
+            #label-container>h2,
+            #plantModal,
+            #toast,
+            #busy-overlay,
+            .label-error {
+                display: none !important;
+            }
+
+            .page-wrap {
+                max-width: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            #label-container {
+                margin: 0 !important;
+            }
+
+            .label-card {
+                overflow: hidden;
+            }
         }
     </style>
 </head>
 
 <body class="bg-gray-100 min-h-screen p-4 sm:p-8">
-    <!-- === START: NEW LAYOUT === -->
-    <!-- Removed grid, added space-y-8 for vertical stacking -->
-    <div class="max-w-7xl mx-auto space-y-8">
+    <div class="page-wrap max-w-7xl mx-auto space-y-8">
 
-        <!-- ===== Top Section: Control Panel ===== -->
-        <!-- ADDED ID: controls-block -->
+        <!-- ===== Control panel ===== -->
         <div id="controls-block" class="bg-white p-6 rounded-xl shadow-lg">
 
-            <!-- START: NEW PROFESSIONAL HEADER BLOCK -->
             <header class="text-center mb-6 border-b pb-4 border-gray-200">
-                <!-- QRit Title (Top, Larger) -->
                 <h1 class="text-4xl sm:text-5xl font-extrabold text-blue-800 mb-4 tracking-wider">QRit</h1>
 
-                <!-- Ribbon/Banner -->
                 <div
                     class="bg-blue-50 border-y-4 border-blue-600 p-3 sm:p-4 shadow-xl flex flex-col sm:flex-row items-center justify-center space-y-2 sm:space-y-0 sm:space-x-4 rounded-lg max-w-4xl mx-auto">
-
-                    <!-- Left Logo -->
                     <div class="w-16 h-16 sm:w-20 sm:h-20 flex-shrink-0">
-                        <img src="https://i.postimg.cc/DzmrxPMQ/blue-EMBLEM.png"
+                        <img src="https://i.postimg.cc/DzmrxPMQ/blue-EMBLEM.png" width="80" height="80"
                             onerror="this.onerror=null; this.src='https://placehold.co/80x80/0000FF/FFFFFF?text=Logo1';"
                             alt="College Emblem" class="w-full h-full object-contain">
                     </div>
-
-                    <!-- Center Text -->
                     <div class="flex flex-col mx-2 flex-grow text-center text-gray-800">
                         <p class="text-xl sm:text-2xl font-bold leading-tight">Department of Botany</p>
                         <p class="text-sm sm:text-base font-medium text-gray-600 mt-1">Government Victoria College, Palakkad</p>
                     </div>
-
-                    <!-- Right Logo -->
                     <div class="w-16 h-16 sm:w-20 sm:h-20 flex-shrink-0">
-                        <img src="https://i.postimg.cc/BvSGvdP9/75Logo2.png"
+                        <img src="https://i.postimg.cc/BvSGvdP9/75Logo2.png" width="80" height="80"
                             onerror="this.onerror=null; this.src='https://placehold.co/80x80/FF6600/FFFFFF?text=Logo2';"
                             alt="75th Anniversary Logo" class="w-full h-full object-contain">
                     </div>
                 </div>
             </header>
-            <!-- END: NEW PROFESSIONAL HEADER BLOCK -->
 
-            <!-- Original descriptive text, now centered below the main header -->
             <p class="text-sm text-gray-600 mb-2 text-center">
-                the plant qr code generation service by the Department of Botany, Government Victoria College, Palakkad.
+                The plant QR code generation service by the Department of Botany, Government Victoria College, Palakkad.
             </p>
-            <!-- NEW: Note for Database/Error Reporting -->
             <p class="text-xs text-gray-500 mb-6 text-center">
-                Note: If you want to add any plant to the database, or have any errors to report write to <strong class="text-blue-600">botany@gvc.ac.in</strong>
+                To add a plant to the database or report an error, write to
+                <a href="mailto:botany@gvc.ac.in" class="font-semibold text-blue-600 hover:underline">botany@gvc.ac.in</a>
             </p>
 
-            <!-- NEW: Usage Instructions -->
             <div class="bg-blue-50 border border-blue-200 p-4 rounded-lg mb-6 shadow-inner">
                 <h3 class="text-lg font-bold text-blue-800 mb-2">How to Use QRit</h3>
                 <ol class="list-decimal list-inside text-sm text-gray-700 space-y-1">
-                    <li>Click **'+ Add Plants to List'** to search the database and select up to **20 plants**. Optionally, add a custom URL for the QR code.</li>
-                    <li>Enter the **Institution Name** (optional) and select **Colors**.</li>
-                    <li>Click **'Generate Labels'** to display the output.</li>
-                    <li>Use the **'Download'** or **'Print (Browser Dialog)'** options to get your final labels.</li>
+                    <li>Click <strong>'+ Add Plants to List'</strong> to search the database and select up to
+                        <strong>20 plants</strong>. Optionally add a custom URL for the QR code.</li>
+                    <li>Enter the <strong>Institution Name</strong> and <strong>Label Footer</strong> text (both
+                        optional) and pick <strong>Colors</strong>. These are remembered on this device.</li>
+                    <li>Click <strong>'Generate Labels'</strong> to display the output.</li>
+                    <li>Use the <strong>Download</strong> or <strong>Print</strong> options to get your final labels.
+                    </li>
                 </ol>
             </div>
-            <!-- END: Usage Instructions -->
 
-
-            <!-- Loading State -->
-            <div id="loading" class="text-center py-4">
+            <!-- Loading -->
+            <div id="loading" class="text-center py-4" role="status">
                 <p class="text-lg font-medium text-blue-600 animate-pulse">Loading Plant Database...</p>
                 <p class="text-sm text-gray-500">Please wait a moment.</p>
             </div>
 
-            <!-- Error State -->
-            <div id="error" class="hidden text-center py-4 bg-red-50 border border-red-200 rounded-lg">
+            <!-- Error -->
+            <div id="error" class="hidden text-center py-4 px-4 bg-red-50 border border-red-200 rounded-lg" role="alert">
                 <p class="text-lg font-medium text-red-600">Error Loading Data</p>
                 <p id="error-message" class="text-sm text-gray-600"></p>
+                <button id="retryBtn" type="button"
+                    class="mt-3 px-4 py-2 text-sm font-medium bg-red-600 text-white rounded-lg hover:bg-red-700">Try
+                    again</button>
             </div>
 
-            <!-- Controls (Hidden until data is loaded) -->
+            <!-- Controls (shown once data is loaded) -->
             <div id="controls" class="hidden">
-                <!-- Inner grid for controls -->
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-                    <!-- Left Column -->
+                    <!-- Left: plant list -->
                     <div class="space-y-6">
-                        <!-- Add Plant Button -->
-                        <div>
-                            <button id="addPlantBtn"
-                                class="w-full bg-blue-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200 shadow-sm">
-                                + Add Plants to List
-                            </button>
-                        </div>
+                        <button id="addPlantBtn" type="button"
+                            class="w-full bg-blue-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200 shadow-sm">
+                            + Add Plants to List
+                        </button>
 
-                        <!-- Selected Plants List -->
                         <div class="pt-4">
                             <div class="flex justify-between items-center mb-2">
                                 <h3 class="text-lg font-semibold text-gray-700">Selected Plants</h3>
                                 <span id="plant-count"
-                                    class="text-sm font-medium bg-gray-200 text-gray-700 px-2.5 py-0.5 rounded-full">0</span>
+                                    class="text-sm font-medium bg-gray-200 text-gray-700 px-2.5 py-0.5 rounded-full">0 / 20</span>
                             </div>
-                            <div id="selected-plants-container"
-                                class="bg-gray-50 border border-gray-200 rounded-lg p-3 min-h-[100px] max-h-[300px] overflow-y-auto">
+                            <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 min-h-[100px] max-h-[300px] overflow-y-auto">
                                 <p id="empty-list-msg" class="text-gray-500 text-sm text-center pt-4">
                                     Your selected plants will appear here.
                                 </p>
-                                <ul id="selected-plants-list" class="space-y-2">
-                                    <!-- Selected plants will be injected here by JS -->
-                                </ul>
+                                <ul id="selected-plants-list" class="space-y-2"></ul>
                             </div>
-                            <button id="resetListBtn"
+                            <button id="resetListBtn" type="button"
                                 class="w-full text-sm text-red-600 hover:text-red-800 mt-2 text-center transition duration-150">
                                 Reset List
                             </button>
                         </div>
                     </div>
 
-                    <!-- Middle Column -->
+                    <!-- Middle: label content & colours -->
                     <div class="space-y-6">
-                        <!-- Institution Name -->
                         <div class="pt-4">
                             <label for="institutionName" class="block text-sm font-medium text-gray-700 mb-1">
                                 Institution Name (Optional)
                             </label>
-                            <input type="text" id="institutionName" placeholder="e.g., Dept. of Botany, Victoria College"
+                            <input type="text" id="institutionName" maxlength="120" data-setting
+                                placeholder="e.g., Dept. of Botany, Your College"
                                 class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200">
                         </div>
 
-                        <!-- Color Pickers -->
-                        <div class="pt-4 grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="footerText" class="block text-sm font-medium text-gray-700 mb-1">
+                                Label Footer (Optional)
+                            </label>
+                            <input type="text" id="footerText" maxlength="150" data-setting value="Generated by QRit"
+                                placeholder="e.g., Generated by QRit, Your Department, Your College"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200">
+                            <p class="text-xs text-gray-500 mt-1">Small italic line at the bottom of every label. Leave
+                                blank to remove it.</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
                             <div>
                                 <label for="bgColor" class="block text-sm font-medium text-gray-700 mb-1">
                                     Background Color
                                 </label>
-                                <input type="color" id="bgColor" value="#FFFFFF"
+                                <input type="color" id="bgColor" value="#ffffff" data-setting
                                     class="w-full h-10 border border-gray-300 rounded-lg cursor-pointer">
                             </div>
                             <div>
                                 <label for="textColor" class="block text-sm font-medium text-gray-700 mb-1">
-                                    Text & Border Color
+                                    Text &amp; Border Color
                                 </label>
-                                <input type="color" id="textColor" value="#000000"
+                                <input type="color" id="textColor" value="#000000" data-setting
                                     class="w-full h-10 border border-gray-300 rounded-lg cursor-pointer">
                             </div>
                         </div>
 
-                        <!-- Generate Button -->
-                        <div class="pt-4">
-                            <button id="generateBtn"
-                                class="w-full bg-green-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition duration-200 shadow-sm">
-                                Generate Labels
-                            </button>
-                        </div>
+                        <button id="generateBtn" type="button"
+                            class="w-full bg-green-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition duration-200 shadow-sm">
+                            Generate Labels
+                        </button>
                     </div>
 
-                    <!-- Right Column -->
+                    <!-- Right: print / download -->
                     <div id="print-controls" class="pt-4 hidden space-y-4">
                         <h3 class="text-lg font-semibold text-gray-700 mb-3">Print Options</h3>
 
-                        <!-- Paper Size -->
-                        <div>
-                            <label for="paperSize" class="block text-sm font-medium text-gray-700 mb-1">
-                                Paper Size
-                            </label>
-                            <select id="paperSize"
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200 bg-white">
-                                <option value="A4" selected>A4</option>
-                                <option value="A3">A3</option>
-                            </select>
-                        </div>
-
-                        <!-- Orientation -->
-                        <div>
-                            <label for="paperOrientation" class="block text-sm font-medium text-gray-700 mb-1">
-                                Orientation
-                            </label>
-                            <select id="paperOrientation"
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200 bg-white">
-                                <option value="portrait" selected>Portrait</option>
-                                <option value="landscape">Landscape</option>
-                            </select>
-                        </div>
-
-                        <!-- Columns / Rows -->
                         <div class="grid grid-cols-2 gap-4">
-                            <!-- HORIZONTAL COLUMNS -->
                             <div>
-                                <label for="numColumnsH" class="block text-sm font-medium text-gray-700 mb-1">
-                                    Horizontal Columns
-                                </label>
-                                <select id="numColumnsH"
-                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200 bg-white">
-                                    <option value="1">1</option>
-                                    <option value="2" selected>2</option>
-                                    <option value="3">3</option>
-                                    <option value="4">4</option>
-                                    <option value="5">5</option>
+                                <label for="paperSize" class="block text-sm font-medium text-gray-700 mb-1">Paper Size</label>
+                                <select id="paperSize" data-setting
+                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                                    <option value="A4" selected>A4</option>
+                                    <option value="A3">A3</option>
                                 </select>
                             </div>
-
-                            <!-- VERTICAL ROWS -->
                             <div>
-                                <label for="numRowsV" class="block text-sm font-medium text-gray-700 mb-1">
-                                    Vertical Rows
-                                </label>
-                                <select id="numRowsV"
-                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200 bg-white">
-                                    <option value="1">1</option>
-                                    <option value="2">2</option>
-                                    <option value="3">3</option>
-                                    <option value="4">4</option>
-                                    <option value="5" selected>5</option>
-                                    <option value="6">6</option>
-                                    <option value="7">7</option>
-                                    <option value="8">8</option>
-                                    <option value="9">9</option>
-                                    <option value="10">10</option>
+                                <label for="paperOrientation" class="block text-sm font-medium text-gray-700 mb-1">Orientation</label>
+                                <select id="paperOrientation" data-setting
+                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                                    <option value="portrait" selected>Portrait</option>
+                                    <option value="landscape">Landscape</option>
                                 </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label for="numColumnsH" class="block text-sm font-medium text-gray-700 mb-1">Columns</label>
+                                <select id="numColumnsH" data-setting
+                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"></select>
+                            </div>
+                            <div>
+                                <label for="numRowsV" class="block text-sm font-medium text-gray-700 mb-1">Rows</label>
+                                <select id="numRowsV" data-setting
+                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"></select>
                             </div>
                         </div>
                         <p class="text-xs text-gray-500 text-center -mt-2">
-                            Labels per page (Horizontal x Vertical).
+                            Labels per page (columns × rows). Used for both Print and PDF.
                         </p>
 
-                        <!-- NEW DOWNLOAD BUTTONS -->
-                        <button id="downloadPngBtn"
-                            class="w-full bg-indigo-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition duration-200 shadow-sm mt-4">
-                            Download as PNG Image
-                        </button>
-
-                        <button id="downloadPdfBtn"
-                            class="w-full bg-red-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition duration-200 shadow-sm">
+                        <button id="downloadPdfBtn" type="button"
+                            class="w-full bg-red-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition duration-200 shadow-sm disabled:opacity-60 disabled:cursor-wait mt-4">
                             Download as Multi-Page PDF
                         </button>
-                        <!-- END NEW DOWNLOAD BUTTONS -->
-
-                        <!-- Original Print Button -->
-                        <button id="printBtn"
-                            class="w-full bg-gray-700 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition duration-200 shadow-sm mt-4">
+                        <button id="downloadPngBtn" type="button"
+                            class="w-full bg-indigo-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition duration-200 shadow-sm disabled:opacity-60 disabled:cursor-wait">
+                            Download as PNG Image
+                        </button>
+                        <button id="printBtn" type="button"
+                            class="w-full bg-gray-700 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition duration-200 shadow-sm">
                             Print (Browser Dialog)
                         </button>
-                        <p class="text-xs text-gray-500 text-center -mt-2">
-                            Uses browser's print function for paginated output.
-                        </p>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- ===== Bottom Section: Label Output ===== -->
-        <!-- ADDED ID: label-container -->
+        <!-- ===== Label output ===== -->
         <div id="label-container">
             <h2 class="text-2xl font-bold text-gray-800 mb-4">Generated Labels</h2>
             <div id="label-output-placeholder" class="text-center py-16 bg-white rounded-xl shadow-lg">
                 <p class="text-lg text-gray-500">Your generated labels will appear here.</p>
             </div>
-            <!-- MODIFIED: Added lg:grid-cols-3 to use the full width -->
-            <div id="label-output" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <!-- Labels will be injected here by JS -->
-            </div>
+            <div id="label-output" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </div>
-        <!-- === END: NEW LAYOUT === -->
-
     </div>
 
-    <!-- ===== Modal for Adding Plants ===== -->
-    <div id="plantModal"
+    <!-- ===== Add-plant modal ===== -->
+    <div id="plantModal" role="dialog" aria-modal="true" aria-labelledby="plantModalTitle"
         class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 hidden z-50">
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6">
             <div class="flex justify-between items-center mb-4">
-                <h3 class="text-2xl font-semibold text-gray-800">Add Plant</h3>
-                <button id="closeModalBtn" class="text-gray-400 hover:text-gray-600 transition duration-150">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                        xmlns="http://www.w3.org/2000/svg">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12">
-                        </path>
+                <h3 id="plantModalTitle" class="text-2xl font-semibold text-gray-800">Add Plant</h3>
+                <button id="closeModalBtn" type="button" aria-label="Close"
+                    class="text-gray-400 hover:text-gray-600 transition duration-150">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                     </svg>
                 </button>
             </div>
-            <div>
-                <label for="plantSearch" class="block text-sm font-medium text-gray-700 mb-1">
-                    Search for a plant (type 3+ letters)
-                </label>
-                <input type="text" id="plantSearch" placeholder="e.g., Mangifera indica"
-                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200">
-
-                <!-- Container for search results -->
-                <div id="searchResults"
-                    class="mt-2 border border-gray-200 rounded-lg max-h-60 overflow-y-auto">
-                    <!-- Search results will be injected here by JS -->
-                </div>
-
-                <!-- NEW: Container for Confirmation and URL Input -->
-                <div id="plantDetailConfirm" class="mt-4 border border-gray-300 rounded-lg p-4 hidden">
-                    <!-- This content is generated dynamically by selectPlant() -->
-                </div>
-            </div>
+            <label for="plantSearch" class="block text-sm font-medium text-gray-700 mb-1">
+                Search by scientific, common or vernacular name (3+ letters)
+            </label>
+            <input type="search" id="plantSearch" placeholder="e.g., Mangifera indica" autocomplete="off"
+                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200">
+            <div id="searchResults" class="mt-2 border border-gray-200 rounded-lg max-h-60 overflow-y-auto"></div>
+            <div id="plantDetailConfirm" class="mt-4 border border-gray-300 rounded-lg p-4 hidden"></div>
         </div>
     </div>
 
-    <!--
-      LOAD LIBRARIES HERE
-    -->
+    <!-- Busy overlay (PDF / PNG) -->
+    <div id="busy-overlay" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-[9999]">
+        <div class="bg-white p-6 rounded-xl shadow-2xl text-center">
+            <p id="busy-text" class="text-lg font-semibold text-blue-600">Working...</p>
+            <p class="text-sm text-gray-500">This might take a moment.</p>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" role="status" aria-live="polite"
+        class="toast-hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] max-w-md w-[calc(100%-2rem)] px-4 py-3 rounded-lg shadow-lg text-sm text-white bg-gray-800 text-center">
+    </div>
+
+    <!-- Libraries -->
     <script src="https://cdn.jsdelivr.net/npm/papaparse@5.3.2/papaparse.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-    <!-- New Libraries for Image and PDF Download -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
     <script>
-        // --- CONFIGURATION ---
+        'use strict';
+
+        // ================= CONFIGURATION =================
         const GOOGLE_SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTeMmrTLZE-JaNh3hAce6a7fhXA65PcPyx62N-Tk-4uQwW93gD8jx3T9iC8exUleEtzcuz3sjlkhAk9/pub?gid=497369614&single=true&output=csv';
+        const MAX_LABELS = 20;
+        const MAX_SEARCH_RESULTS = 50;
+        const MAX_URL_LENGTH = 100;
+        const MAX_COLUMNS = 5;
+        const MAX_ROWS = 10;
+        const PAPER_MM = { A4: [210, 297], A3: [297, 420] }; // portrait width × height
+        const PAGE_MARGIN_MM = 10;
+        const GAP_MM = 4;
+        const STORAGE_KEYS = {
+            plants: 'selectedPlants',    // kept from earlier versions so saved lists survive
+            settings: 'qrit.settings',
+            cache: 'qrit.plantCache',
+        };
 
-        // --- GLOBAL VARIABLES ---
-        let plantData = []; // To store ALL plant data from CSV
-        // RENAMED: Stores objects { binomial: string, customUrl: string | null }
-        let selectedPlants = [];
+        // ================= STATE =================
+        let plantData = [];            // sorted rows from the sheet
+        let plantIndex = new Map();    // Binomial -> row
+        let selectedPlants = [];       // [{ binomial, customUrl }]
 
-        // --- DOM ELEMENTS ---
-        const loadingEl = document.getElementById('loading');
-        const errorEl = document.getElementById('error');
-        const errorMessageEl = document.getElementById('error-message');
-        const controlsEl = document.getElementById('controls');
-        const addPlantBtn = document.getElementById('addPlantBtn');
-        const plantModal = document.getElementById('plantModal');
-        const closeModalBtn = document.getElementById('closeModalBtn');
-        const plantSearch = document.getElementById('plantSearch');
-        const searchResults = document.getElementById('searchResults');
-        // NEW DOM element for confirmation section
-        const plantDetailConfirm = document.getElementById('plantDetailConfirm');
+        // ================= DOM =================
+        const $ = (id) => document.getElementById(id);
+        const els = {
+            loading: $('loading'),
+            error: $('error'),
+            errorMessage: $('error-message'),
+            retryBtn: $('retryBtn'),
+            controls: $('controls'),
+            addPlantBtn: $('addPlantBtn'),
+            plantModal: $('plantModal'),
+            closeModalBtn: $('closeModalBtn'),
+            plantSearch: $('plantSearch'),
+            searchResults: $('searchResults'),
+            plantDetailConfirm: $('plantDetailConfirm'),
+            selectedPlantsList: $('selected-plants-list'),
+            emptyListMsg: $('empty-list-msg'),
+            plantCount: $('plant-count'),
+            resetListBtn: $('resetListBtn'),
+            generateBtn: $('generateBtn'),
+            labelOutput: $('label-output'),
+            labelOutputPlaceholder: $('label-output-placeholder'),
+            institutionName: $('institutionName'),
+            footerText: $('footerText'),
+            bgColor: $('bgColor'),
+            textColor: $('textColor'),
+            printControls: $('print-controls'),
+            printBtn: $('printBtn'),
+            printStyles: $('print-styles'),
+            downloadPngBtn: $('downloadPngBtn'),
+            downloadPdfBtn: $('downloadPdfBtn'),
+            paperSize: $('paperSize'),
+            paperOrientation: $('paperOrientation'),
+            numColumns: $('numColumnsH'),
+            numRows: $('numRowsV'),
+            busyOverlay: $('busy-overlay'),
+            busyText: $('busy-text'),
+            toast: $('toast'),
+        };
 
-        const selectedPlantsList = document.getElementById('selected-plants-list');
-        const emptyListMsg = document.getElementById('empty-list-msg');
-        const plantCountEl = document.getElementById('plant-count');
-        const resetListBtn = document.getElementById('resetListBtn');
-        const generateBtn = document.getElementById('generateBtn');
-        const labelOutput = document.getElementById('label-output');
-        const labelOutputPlaceholder = document.getElementById('label-output-placeholder');
-        const bgColorPicker = document.getElementById('bgColor');
-        const textColorPicker = document.getElementById('textColor');
-        const printControls = document.getElementById('print-controls');
-        const printBtn = document.getElementById('printBtn');
-        const printStyles = document.getElementById('print-styles');
-        
-        // NEW HTML IDs for print control
-        const controlsBlock = document.getElementById('controls-block');
-        const labelContainer = document.getElementById('label-container');
-        const mainWrapper = document.querySelector('.max-w-7xl');
+        // ================= HELPERS =================
+        const storage = {
+            get(key, fallback) {
+                try {
+                    const raw = localStorage.getItem(key);
+                    return raw === null ? fallback : JSON.parse(raw);
+                } catch {
+                    return fallback;
+                }
+            },
+            set(key, value) {
+                try {
+                    localStorage.setItem(key, JSON.stringify(value));
+                } catch (e) {
+                    console.warn('Could not save to localStorage:', e);
+                }
+            },
+        };
 
-        // NEW Download DOM Elements
-        const downloadPngBtn = document.getElementById('downloadPngBtn');
-        const downloadPdfBtn = document.getElementById('downloadPdfBtn');
+        const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+        const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 
-        // Print DOM Elements
-        const paperSizeSelect = document.getElementById('paperSize');
-        const paperOrientationSelect = document.getElementById('paperOrientation');
-        const numColumnsSelectH = document.getElementById('numColumnsH');
-        const numRowsSelectV = document.getElementById('numRowsV');
-
-        // --- INITIALIZATION ---
-        // Start polling immediately to check for libraries.
-        checkLibrariesAndInit();
-
-        /**
-         * Check if libraries are loaded, then initialize.
-         * This polls every 100ms until libraries are ready.
-         */
-        function checkLibrariesAndInit() {
-            if (typeof Papa !== 'undefined' &&
-                typeof QRCode !== 'undefined' &&
-                typeof html2canvas !== 'undefined' &&
-                typeof window.jspdf !== 'undefined') { // Check for new libs
-
-                console.log('Libraries loaded, initializing app...');
-                initializeApp();
-            } else {
-                // console.log('Libraries not loaded, retrying...');
-                setTimeout(checkLibrariesAndInit, 100);
-            }
+        function debounce(fn, wait) {
+            let timer;
+            return (...args) => {
+                clearTimeout(timer);
+                timer = setTimeout(() => fn(...args), wait);
+            };
         }
 
-        /**
-         * Main function to fetch data and set up the app.
-         */
-        async function initializeApp() {
-            // 1. Load any previously selected plants from localStorage
-            loadSelectedPlants(); // Updated function name
-
-            console.log("Attempting direct fetch...");
-            try {
-                // 1. Fetch the data directly
-                const response = await fetch(GOOGLE_SHEET_URL);
-
-                if (!response.ok) {
-                    // This will catch network errors AND CORS errors
-                    throw new Error(`Failed to fetch: ${response.status} ${response.statusText}. Ensure the Google Sheet is 'Published to the web'.`);
-                }
-                const csvText = await response.text();
-
-                if (!csvText) {
-                    throw new Error('Fetched data is empty.');
-                }
-
-                // 2. Parse the fetched text with PapaParse
-                Papa.parse(csvText, {
-                    header: true,
-                    skipEmptyLines: true,
-                    complete: (results) => {
-                        if (results.data && results.data.length > 0) {
-                            plantData = results.data;
-                            loadingEl.classList.add('hidden');
-                            controlsEl.classList.remove('hidden');
-                            // Now that plantData is loaded, render the selected plants
-                            renderSelectedPlants();
-                            setupEventListeners();
-                        } else {
-                            throw new Error('No data found in parsed CSV. Check CSV format.');
-                        }
-                    },
-                    error: (err) => {
-                        console.error('PapaParse error:', err);
-                        showError(`PapaParse Error: ${err.message || 'An unknown error occurred.'}`);
-                    }
-                });
-
-            } catch (err) {
-                console.error('Failed to load or parse data:', err);
-                showError(`Failed to load data. Error: ${err.message}`);
-            }
+        let toastTimer;
+        function toast(message, type = 'info') {
+            const colors = { info: 'bg-gray-800', warn: 'bg-amber-600', error: 'bg-red-600', success: 'bg-green-600' };
+            els.toast.className = els.toast.className.replace(/\bbg-\S+/g, '') + ' ' + (colors[type] || colors.info);
+            els.toast.textContent = message;
+            els.toast.classList.remove('toast-hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => els.toast.classList.add('toast-hidden'), 3500);
         }
 
-        /**
-         * Helper function to show a persistent error message
-         */
+        function setBusy(message) {
+            const busy = Boolean(message);
+            els.busyOverlay.classList.toggle('hidden', !busy);
+            if (busy) els.busyText.textContent = message;
+            els.downloadPdfBtn.disabled = busy;
+            els.downloadPngBtn.disabled = busy;
+            els.printBtn.disabled = busy;
+        }
+
         function showError(message) {
-            loadingEl.classList.add('hidden'); // Show error, hide loading
-            errorMessageEl.textContent = message;
-            errorEl.classList.remove('hidden');
+            els.loading.classList.add('hidden');
+            els.errorMessage.textContent = message;
+            els.error.classList.remove('hidden');
         }
 
-        /**
-         * Set up all event listeners for the application
-         */
-        function setupEventListeners() {
-            // Modal controls
-            addPlantBtn.addEventListener('click', () => {
-                plantModal.classList.remove('hidden');
-                // Ensure the initial search view is shown
-                searchResults.classList.remove('hidden');
-                plantDetailConfirm.classList.add('hidden');
+        /** Returns a cleaned http(s) URL, null for empty input, or undefined when invalid. */
+        function normaliseUrl(raw) {
+            const value = raw.trim();
+            if (!value) return null;
+            const withScheme = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`;
+            try {
+                const parsed = new URL(withScheme);
+                if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+                if (!parsed.hostname.includes('.')) return undefined;
+                return withScheme;
+            } catch {
+                return undefined;
+            }
+        }
+
+        // ================= SETTINGS =================
+        const settingInputs = () => document.querySelectorAll('[data-setting]');
+
+        function fillNumberSelect(select, max, selected) {
+            select.innerHTML = Array.from({ length: max }, (_, i) =>
+                `<option value="${i + 1}"${i + 1 === selected ? ' selected' : ''}>${i + 1}</option>`).join('');
+        }
+
+        function loadSettings() {
+            fillNumberSelect(els.numColumns, MAX_COLUMNS, 2);
+            fillNumberSelect(els.numRows, MAX_ROWS, 5);
+            const saved = storage.get(STORAGE_KEYS.settings, {});
+            settingInputs().forEach((input) => {
+                if (typeof saved[input.id] !== 'string') return;
+                if (input.tagName === 'SELECT' && ![...input.options].some((o) => o.value === saved[input.id])) return;
+                input.value = saved[input.id];
             });
-            closeModalBtn.addEventListener('click', () => plantModal.classList.add('hidden'));
-            plantModal.addEventListener('click', (e) => {
-                if (e.target === plantModal) {
-                    plantModal.classList.add('hidden');
+        }
+
+        function saveSettings() {
+            const values = {};
+            settingInputs().forEach((input) => { values[input.id] = input.value; });
+            storage.set(STORAGE_KEYS.settings, values);
+        }
+
+        // ================= DATA =================
+        async function loadPlantData() {
+            els.error.classList.add('hidden');
+            els.loading.classList.remove('hidden');
+
+            // Show the saved copy straight away, then refresh from the sheet.
+            const cached = storage.get(STORAGE_KEYS.cache, null);
+            if (cached && cached.csv && !plantData.length) {
+                try { applyCsv(cached.csv); } catch (e) { console.warn('Saved plant data unusable:', e); }
+            }
+
+            try {
+                const response = await fetch(GOOGLE_SHEET_URL, { cache: 'no-cache' });
+                if (!response.ok) throw new Error(`Server responded ${response.status} ${response.statusText}`.trim());
+                const csv = await response.text();
+                if (!csv.trim()) throw new Error('The plant sheet is empty');
+                if (!cached || cached.csv !== csv || !plantData.length) {
+                    applyCsv(csv);
+                    storage.set(STORAGE_KEYS.cache, { savedAt: Date.now(), csv });
                 }
-            });
-
-            // Search functionality
-            plantSearch.addEventListener('input', handleSearch);
-
-            // List management
-            resetListBtn.addEventListener('click', resetSelectedPlants);
-
-            // Label generation
-            generateBtn.addEventListener('click', generateLabels);
-
-            // Print functionality
-            printBtn.addEventListener('click', handlePrint);
-
-            // Download functionality
-            downloadPngBtn.addEventListener('click', downloadLabelsAsPng);
-            downloadPdfBtn.addEventListener('click', downloadLabelsAsPdf);
-        }
-
-
-        /**
-         * Handle plant search input
-         */
-        function handleSearch() {
-            const query = plantSearch.value.toLowerCase().trim();
-            searchResults.innerHTML = ''; // Clear previous results
-            // Hide detail view when starting a new search
-            plantDetailConfirm.classList.add('hidden');
-            searchResults.classList.remove('hidden');
-
-            if (query.length < 3) {
-                searchResults.innerHTML = '<p class="text-gray-500 p-4 text-sm">Please type 3 or more letters to search.</p>';
-                return;
-            }
-
-            const results = plantData.filter(plant => {
-                const binomialMatch = plant.Binomial && plant.Binomial.toLowerCase().includes(query);
-                const commonNameMatch = plant['Common Name'] && plant['Common Name'].toLowerCase().includes(query);
-                const vernacularMatch = plant.Vernacular && plant.Vernacular.toLowerCase().includes(query);
-                return binomialMatch || commonNameMatch || vernacularMatch;
-            }).sort((a, b) => {
-                // Handle potential nulls in sorting
-                const binA = a.Binomial || '';
-                const binB = b.Binomial || '';
-                return binA.localeCompare(binB);
-            });
-
-            if (results.length === 0) {
-                searchResults.innerHTML = '<p class="text-gray-500 p-4 text-sm">No plants found.</p>';
-                return;
-            }
-
-            results.forEach(plant => {
-                const div = document.createElement('div');
-                div.className = 'p-3 hover:bg-blue-50 cursor-pointer border-b border-gray-100';
-                div.innerHTML = `
-                    <p class="font-medium text-gray-800">${plant.Binomial || 'N/A'}</p>
-                    <p class="text-sm text-gray-600">${plant['Common Name'] || 'N/A'}</p>
-                `;
-                // Clicking shows the confirmation/URL input form
-                div.onclick = () => selectPlant(plant);
-                searchResults.appendChild(div);
-            });
-        }
-
-        /**
-         * Show the confirmation form with optional URL input.
-         */
-        function selectPlant(plant) {
-            if (!plant || !plant.Binomial) {
-                console.error('Invalid plant object or missing Binomial:', plant);
-                return;
-            }
-
-            // Hide search results, show detail view
-            searchResults.classList.add('hidden');
-            plantDetailConfirm.classList.remove('hidden');
-
-            const displayName = plant.Binomial;
-            const commonName = plant['Common Name'] || 'N/A';
-
-            plantDetailConfirm.innerHTML = `
-                <h4 class="text-xl font-bold text-gray-800 mb-2">${displayName}</h4>
-                <p class="text-sm text-gray-600 mb-4">Common Name: ${commonName}</p>
-                                <div class="mb-4">
-                    <label for="customUrlInput" class="block text-sm font-medium text-gray-700 mb-1">
-                        Optional Custom URL (e.g., your website link)
-                    </label>
-                    <input type="url" id="customUrlInput" placeholder="Enter custom URL (max 100 characters)"
-                        maxlength="100"
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200">
-                    <p id="urlError" class="text-xs text-red-500 mt-1 hidden">URL is too long or invalid.</p>
-                </div>
-
-                <div class="flex justify-end space-x-3">
-                    <button id="cancelPlantBtn" class="px-4 py-2 text-sm font-medium text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-100">
-                        Cancel
-                    </button>
-                    <button id="addConfirmedPlantBtn" class="px-4 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                        Add to List
-                    </button>
-                </div>
-            `;
-
-            document.getElementById('cancelPlantBtn').onclick = () => {
-                plantDetailConfirm.classList.add('hidden');
-                searchResults.classList.remove('hidden');
-            };
-
-            document.getElementById('addConfirmedPlantBtn').onclick = () => {
-                const urlInput = document.getElementById('customUrlInput');
-                const customUrl = urlInput.value.trim();
-                const urlError = document.getElementById('urlError');
-
-                // Simple length check (already enforced by maxlength, but good to double check)
-                if (customUrl.length > 100) {
-                    urlError.textContent = 'URL must be 100 characters or less.';
-                    urlError.classList.remove('hidden');
-                    return;
+            } catch (err) {
+                console.error('Failed to load plant data:', err);
+                if (plantData.length) {
+                    toast('Could not refresh the plant database, so the copy saved on this device is being used.', 'warn');
+                } else {
+                    showError(`${err.message}. Check your internet connection and that the Google Sheet is published to the web.`);
                 }
-
-                urlError.classList.add('hidden');
-
-                confirmAddPlant(plant, customUrl.length > 0 ? customUrl : null);
-            };
-        }
-
-
-        /**
-         * Add a plant to the selected list, including the custom URL.
-         */
-        function confirmAddPlant(plant, customUrl) {
-            const newPlant = {
-                binomial: plant.Binomial,
-                customUrl: customUrl
-            };
-
-            // Check if plant is already selected based on binomial
-            if (selectedPlants.some(p => p.binomial === newPlant.binomial)) {
-                console.warn(`${newPlant.binomial} is already in the list.`);
-            } else {
-                selectedPlants.push(newPlant);
-                saveSelectedPlants();
-                renderSelectedPlants();
             }
-
-            // Close and reset modal view
-            plantModal.classList.add('hidden');
-            plantSearch.value = '';
-            searchResults.innerHTML = '';
-            plantDetailConfirm.classList.add('hidden');
-            searchResults.classList.remove('hidden'); // Ensure search results container is ready for next time
         }
 
-        /**
-         * Remove a plant from the selected list
-         */
-        function removePlant(binomialName) {
-            selectedPlants = selectedPlants.filter(p => p.binomial !== binomialName);
+        function applyCsv(csv) {
+            const { data } = Papa.parse(csv, {
+                header: true,
+                skipEmptyLines: 'greedy',
+                transformHeader: (h) => h.trim(),
+            });
+
+            const rows = [];
+            for (const row of data) {
+                const binomial = (row.Binomial || '').trim();
+                if (!binomial) continue;
+                row.Binomial = binomial;
+                row._search = [binomial, row['Common Name'], row.Vernacular]
+                    .filter(Boolean).join('\n').toLowerCase();
+                rows.push(row);
+            }
+            if (!rows.length) throw new Error('No plants found in the sheet. Check its column headers');
+
+            rows.sort((a, b) => a.Binomial.localeCompare(b.Binomial));
+            plantData = rows;
+            plantIndex = new Map(rows.map((r) => [r.Binomial, r]));
+
+            els.loading.classList.add('hidden');
+            els.error.classList.add('hidden');
+            els.controls.classList.remove('hidden');
+            renderSelectedPlants();
+        }
+
+        // ================= SELECTED LIST =================
+        function loadSelectedPlants() {
+            const parsed = storage.get(STORAGE_KEYS.plants, []);
+            if (!Array.isArray(parsed)) return [];
+            const seen = new Set();
+            return parsed
+                .map((item) => ({
+                    binomial: String((item && (item.binomial || item.Binomial)) || (typeof item === 'string' ? item : '')).trim(),
+                    customUrl: (item && item.customUrl) || null,
+                }))
+                .filter((item) => item.binomial && !seen.has(item.binomial) && seen.add(item.binomial));
+        }
+
+        function saveSelectedPlants() {
+            storage.set(STORAGE_KEYS.plants, selectedPlants);
+        }
+
+        function renderSelectedPlants() {
+            const count = selectedPlants.length;
+            els.plantCount.textContent = `${count} / ${MAX_LABELS}`;
+            els.plantCount.classList.toggle('bg-red-100', count > MAX_LABELS);
+            els.emptyListMsg.classList.toggle('hidden', count > 0);
+
+            els.selectedPlantsList.innerHTML = selectedPlants.map((item, i) => {
+                const missing = plantData.length && !plantIndex.has(item.binomial);
+                const detail = missing
+                    ? '<span class="text-xs text-red-500 block">Not in database any more</span>'
+                    : item.customUrl
+                        ? `<span class="text-xs text-blue-500 block truncate" title="${escapeHtml(item.customUrl)}">Custom URL: ${escapeHtml(item.customUrl)}</span>`
+                        : '<span class="text-xs text-gray-400 block">Database link</span>';
+                return `
+                    <li class="flex items-center justify-between gap-2 bg-white p-2 border border-gray-200 rounded-md shadow-sm">
+                        <div class="min-w-0">
+                            <span class="text-sm font-medium text-gray-700 italic">${escapeHtml(item.binomial)}</span>
+                            ${detail}
+                        </div>
+                        <button type="button" class="remove-plant-btn flex-shrink-0 text-red-500 hover:text-red-700 transition duration-150"
+                            data-index="${i}" aria-label="Remove ${escapeHtml(item.binomial)}">
+                            <svg class="w-5 h-5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </li>`;
+            }).join('');
+        }
+
+        function removePlant(index) {
+            selectedPlants.splice(index, 1);
             saveSelectedPlants();
             renderSelectedPlants();
         }
 
-        /**
-         * Render the list of selected plants in the UI
-         */
-        function renderSelectedPlants() {
-            // Check if main data is loaded before trying to render details
-            if (plantData.length === 0 && selectedPlants.length > 0) {
-                console.log('Waiting for plantData to load before rendering selected list...');
-                return;
-            }
-
-            selectedPlantsList.innerHTML = ''; // Clear list
-
-            if (selectedPlants.length === 0) {
-                emptyListMsg.classList.remove('hidden');
-            } else {
-                emptyListMsg.classList.add('hidden');
-
-                selectedPlants.forEach(item => {
-                    const binomial = item.binomial;
-                    const customUrl = item.customUrl; // New: Get custom URL
-                    const plant = plantData.find(p => (p.Binomial || null) === binomial);
-
-                    const li = document.createElement('li');
-                    li.className = 'flex items-center justify-between bg-white p-2 border border-gray-200 rounded-md shadow-sm';
-
-                    const displayName = plant ? (plant.Binomial || 'N/A') : (binomial || 'N/A (Not Found)');
-
-                    // Display detail based on customUrl presence
-                    const detailText = customUrl ?
-                        `<span class="text-xs text-blue-500 block truncate" style="max-width: 150px;">Custom URL: ${customUrl}</span>` :
-                        '<span class="text-xs text-gray-400 block">DB Link Used</span>';
-
-
-                    li.innerHTML = `
-                        <div>
-                            <span class="text-sm font-medium text-gray-700">${displayName}</span>
-                            ${detailText}
-                        </div>
-                        <button class="remove-plant-btn text-red-500 hover:text-red-700 transition duration-150" data-binomial="${binomial}">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                        </button>
-                    `;
-                    selectedPlantsList.appendChild(li);
-                });
-            }
-
-            plantCountEl.textContent = selectedPlants.length;
-
-            document.querySelectorAll('.remove-plant-btn').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    removePlant(e.currentTarget.dataset.binomial);
-                });
-            });
-        }
-
-        /**
-         * Clear the selected plants list
-         */
         function resetSelectedPlants() {
-            console.log('Resetting list...');
+            if (!selectedPlants.length) return;
+            if (!confirm(`Remove all ${selectedPlants.length} plants from the list?`)) return;
             selectedPlants = [];
             saveSelectedPlants();
             renderSelectedPlants();
         }
 
-        /**
-         * Save the list of selected plant objects to localStorage
-         */
-        function saveSelectedPlants() {
-            localStorage.setItem('selectedPlants', JSON.stringify(selectedPlants));
+        // ================= MODAL & SEARCH =================
+        function openModal() {
+            if (selectedPlants.length >= MAX_LABELS) {
+                toast(`The list is full (${MAX_LABELS} plants). Remove one to add another.`, 'warn');
+                return;
+            }
+            els.plantModal.classList.remove('hidden');
+            els.plantDetailConfirm.classList.add('hidden');
+            els.searchResults.classList.remove('hidden');
+            if (els.plantSearch.value.trim().length >= 3) handleSearch();
+            els.plantSearch.focus();
+            els.plantSearch.select();
         }
 
-        /**
-         * Load the list of selected plant objects from localStorage
-         */
-        function loadSelectedPlants() {
-            const storedPlants = localStorage.getItem('selectedPlants');
-            if (storedPlants) {
-                try {
-                    const parsed = JSON.parse(storedPlants);
-                    if (Array.isArray(parsed)) {
-                        // Map the parsed array to ensure structure and handle old data if needed
-                        selectedPlants = parsed.map(item => ({
-                            binomial: item.binomial || (item.Binomial || 'N/A'), // Handle potential old string format or missing keys
-                            customUrl: item.customUrl || null
-                        })).filter(item => item.binomial !== 'N/A');
-                    } else {
-                        selectedPlants = []; // Malformed data
-                    }
-                } catch (e) {
-                    console.error('Failed to parse localStorage, resetting.', e);
-                    selectedPlants = []; // Corrupt JSON
-                }
-            }
+        function closeModal() {
+            els.plantModal.classList.add('hidden');
+            els.addPlantBtn.focus();
         }
 
-        /**
-         * Format Binomial Name (Italicize first two words)
-         */
-        function formatBinomialName(binomial) {
-            if (!binomial || typeof binomial !== 'string') {
-                return 'N/A'; // Return a safe value
-            }
-            const parts = binomial.trim().split(/\s+/);
-            if (parts.length >= 2) {
-                return `<span class="italic">${parts[0]} ${parts[1]}</span> ${parts.slice(2).join(' ')}`;
-            }
-            return binomial; // Return as-is if less than 2 words
-        }
+        function handleSearch() {
+            const query = els.plantSearch.value.trim().toLowerCase();
+            els.plantDetailConfirm.classList.add('hidden');
+            els.searchResults.classList.remove('hidden');
 
-        /**
-         * Generate the QR labels for all selected plants
-         */
-        function generateLabels() {
-            console.log('--- Generating Labels ---');
-            console.log('Selected plants:', JSON.stringify(selectedPlants));
-
-            labelOutput.innerHTML = ''; // Clear previous labels
-
-            if (selectedPlants.length === 0) {
-                console.log('No plants selected. Aborting.');
-                labelOutputPlaceholder.classList.remove('hidden');
-                printControls.classList.add('hidden');
+            if (query.length < 3) {
+                els.searchResults.innerHTML = '<p class="text-gray-500 p-4 text-sm">Please type 3 or more letters to search.</p>';
                 return;
             }
 
-            // --- UPDATED LIMIT: 20 LABELS ---
-            const MAX_LABELS = 20;
-            if (selectedPlants.length > MAX_LABELS) {
-                console.error(`Too many labels. Limit is ${MAX_LABELS}.`);
-                labelOutputPlaceholder.classList.add('hidden');
-                printControls.classList.add('hidden');
-                const errorCard = document.createElement('div');
-                errorCard.className = 'label-card bg-red-50 border-red-300 text-red-700 md:col-span-2 lg:col-span-3 text-center';
-                errorCard.innerHTML = `<p class="font-bold">Error: Too Many Labels</p><p>You have selected ${selectedPlants.length} plants. The maximum is ${MAX_LABELS} at a time. Please reduce your list and try again.</p>`;
-                labelOutput.appendChild(errorCard);
+            const results = [];
+            for (const plant of plantData) {
+                if (plant._search.includes(query)) {
+                    results.push(plant);
+                    if (results.length > MAX_SEARCH_RESULTS) break;
+                }
+            }
+
+            if (!results.length) {
+                els.searchResults.innerHTML = '<p class="text-gray-500 p-4 text-sm">No plants found.</p>';
                 return;
             }
-            // --- END UPDATED LIMIT ---
 
-            labelOutputPlaceholder.classList.add('hidden');
-            printControls.classList.remove('hidden');
+            const truncated = results.length > MAX_SEARCH_RESULTS;
+            if (truncated) results.pop();
+            const chosen = new Set(selectedPlants.map((p) => p.binomial));
 
-            const bgColor = bgColorPicker.value;
-            const textColor = textColorPicker.value;
-            const institutionName = document.getElementById('institutionName').value.trim();
-
-            document.documentElement.style.setProperty('--label-bg-color', bgColor);
-            document.documentElement.style.setProperty('--label-text-color', textColor);
-
-            selectedPlants.forEach((selectedItem, index) => { // Iterate over selectedPlants objects
-                const binomial = selectedItem.binomial;
-                const customUrl = selectedItem.customUrl; // New: Get custom URL
-
-                try {
-                    console.log(`Processing label #${index}: ${binomial}`);
-
-                    const plant = plantData.find(p => (p.Binomial || null) === binomial);
-
-                    if (!plant) {
-                        console.error('Skipping label: Plant not found in master data:', binomial);
-                        const errorCard = document.createElement('div');
-                        errorCard.className = 'label-card bg-red-50 border-red-300 text-red-700';
-                        errorCard.innerHTML = `<p class="font-bold">Error: Plant Not Found</p><p>The plant "${binomial || 'N/A'}" could not be found in the database. It may have been renamed or deleted.</p>`;
-                        labelOutput.appendChild(errorCard);
-                        return;
-                    }
-                    console.log('Found plant data:', plant);
-
-                    const qrId = `qr-${index}`;
-
-                    // --- 1. Create Label Card ---
-                    const labelCard = document.createElement('div');
-                    labelCard.className = 'label-card';
-                    labelCard.style.backgroundColor = bgColor;
-                    labelCard.style.color = textColor;
-                    labelCard.style.borderColor = textColor;
-
-                    // --- 2. Institution Name (Optional, with Separator) ---
-                    if (institutionName) {
-                        const institutionDiv = document.createElement('div');
-                        // Use center alignment and bold text
-                        institutionDiv.className = 'institution-name-box text-center font-bold text-base';
-
-                        // ADDED: Separator line and spacing
-                        institutionDiv.style.borderBottom = `1px solid ${textColor}`;
-                        institutionDiv.style.paddingBottom = '0.5rem';
-                        institutionDiv.style.marginBottom = '0.5rem';
-
-                        const institutionP = document.createElement('p');
-                        institutionP.className = 'institution-name';
-                        institutionP.style.overflowWrap = 'break-word';
-                        institutionP.style.wordBreak = 'break-word';
-                        institutionP.textContent = institutionName;
-
-                        institutionDiv.appendChild(institutionP);
-                        labelCard.appendChild(institutionDiv);
-                    }
-
-                    // --- 3. Content Wrapper (Text + QR) ---
-                    const contentWrapper = document.createElement('div');
-                    contentWrapper.className = 'label-content-wrapper';
-
-                    // --- 4. Text Content (Left Side) ---
-                    const textDiv = document.createElement('div');
-                    textDiv.className = 'label-text';
-
-                    // --- NEW ORDER & STRUCTURE ---
-                    // Binomial (Prominent)
-                    const binomialDiv = document.createElement('div');
-                    binomialDiv.className = 'binomial-box';
-                    binomialDiv.innerHTML = formatBinomialName(plant.Binomial);
-                    textDiv.appendChild(binomialDiv);
-
-                    // Family (Smaller)
-                    if (plant.Family) {
-                        const familyP = document.createElement('p');
-                        familyP.className = 'family-name';
-                        familyP.textContent = plant.Family;
-                        textDiv.appendChild(familyP);
-                    }
-
-                    // Common Name (Smaller, Anek)
-                    if (plant['Common Name']) {
-                        const commonP = document.createElement('p');
-                        commonP.className = 'common-name';
-                        commonP.textContent = plant['Common Name'];
-                        textDiv.appendChild(commonP);
-                    }
-
-                    // Vernacular Name (Smaller)
-                    if (plant.Vernacular) {
-                        const vernacularP = document.createElement('p');
-                        vernacularP.className = 'vernacular-name';
-                        vernacularP.textContent = plant.Vernacular;
-                        textDiv.appendChild(vernacularP);
-                    }
-                    // --- END NEW ORDER ---
-
-                    contentWrapper.appendChild(textDiv);
-
-                    // --- 5. QR Code (Right Side) ---
-                    const qrDiv = document.createElement('div');
-                    qrDiv.id = qrId; // Set ID for QRCode.js
-                    qrDiv.className = 'label-qr-code';
-                    contentWrapper.appendChild(qrDiv);
-
-                    labelCard.appendChild(contentWrapper);
-
-                    // --- 6. Footer (Static Text) ---
-                    const footerDiv = document.createElement('div');
-                    footerDiv.className = 'footer-box';
-                    footerDiv.style.borderColor = textColor; // Use text color for border
-
-                    const footerP = document.createElement('p');
-                    footerP.className = 'footer-note';
-                    // --- STATIC FOOTER TEXT ---
-                    footerP.textContent = "Generated By QRit, Department of Botany Government Victoria College Palakkad Kerala India";
-
-                    footerDiv.appendChild(footerP);
-                    labelCard.appendChild(footerDiv);
-
-                    // --- 7. Append to DOM ---
-                    labelOutput.appendChild(labelCard);
-
-                    // --- 8. Generate QR Code ---
-                    // This MUST be done *after* the element is in the DOM
-                    try {
-                        // --- THIS IS THE CORRECTED LOGIC ---
-                        // 1. Use customUrl if it exists.
-                        // 2. Else, use the 'ShortURL' from the CSV (based on your last instruction).
-                        // 3. Else, use 'No Data'.
-                        const qrData = customUrl || plant['ShortURL'] || 'No Data';
-
-                        new QRCode(qrDiv, {
-                            text: qrData,
-                            width: 100,
-                            height: 100,
-                            colorDark: textColor,
-                            colorLight: bgColor,
-                            correctLevel: QRCode.CorrectLevel.H
-                        });
-                        console.log(`QR generated for ${plant.Binomial} with data: ${qrData}`);
-                    } catch (e) {
-                        console.error('QR Code generation failed:', e);
-                        qrDiv.textContent = 'QR Error';
-                    }
-
-                } catch (err) {
-                    console.error(`Failed to generate label for ${binomial}:`, err);
-                    const errorCard = document.createElement('div');
-                    errorCard.className = 'label-card bg-red-50 border-red-300 text-red-700';
-                    errorCard.innerHTML = `<p class="font-bold">Error: Failed to build label</p><p>Could not generate label for "${binomial || 'N/A'}". Check console for details.</p>`;
-                    labelOutput.appendChild(errorCard);
-                }
-            });
-
-            console.log('--- Label generation complete ---');
+            els.searchResults.innerHTML = results.map((plant) => {
+                const already = chosen.has(plant.Binomial);
+                return `
+                    <button type="button" data-binomial="${escapeHtml(plant.Binomial)}"
+                        class="block w-full text-left p-3 border-b border-gray-100 ${already ? 'opacity-60 cursor-default' : 'hover:bg-blue-50'}">
+                        <span class="flex justify-between gap-2">
+                            <span class="font-medium text-gray-800 italic">${escapeHtml(plant.Binomial)}</span>
+                            ${already ? '<span class="text-xs text-green-700 whitespace-nowrap">✓ In list</span>' : ''}
+                        </span>
+                        <span class="block text-sm text-gray-600">${escapeHtml(plant['Common Name'] || '—')}</span>
+                    </button>`;
+            }).join('') + (truncated
+                ? `<p class="text-xs text-gray-500 p-3">Showing the first ${MAX_SEARCH_RESULTS} matches. Type more letters to narrow the search.</p>`
+                : '');
         }
 
-        /**
-         * Update the dynamic print styles in the <head>
-         */
-        function updatePrintStyles(size, orientation, columns, rows) {
-            const bgColor = bgColorPicker.value;
-            const textColor = textColorPicker.value;
+        function selectPlant(plant) {
+            if (selectedPlants.some((p) => p.binomial === plant.Binomial)) {
+                toast(`${plant.Binomial} is already in the list.`, 'warn');
+                return;
+            }
 
-            // This combines all necessary print rules into one block
-            // and injects it.
-            printStyles.innerHTML = `
-                @media print {
-                    /* === 1. VISIBILITY RULES === */
-                    /* Hide everything except the label container */
-                    body * {
-                        visibility: hidden;
-                    }
+            els.searchResults.classList.add('hidden');
+            els.plantDetailConfirm.classList.remove('hidden');
+            els.plantDetailConfirm.innerHTML = `
+                <h4 class="text-xl font-bold text-gray-800 mb-2 italic">${escapeHtml(plant.Binomial)}</h4>
+                <p class="text-sm text-gray-600 mb-4">Common Name: ${escapeHtml(plant['Common Name'] || '—')}</p>
+                <div class="mb-4">
+                    <label for="customUrlInput" class="block text-sm font-medium text-gray-700 mb-1">
+                        Optional Custom URL for the QR code
+                    </label>
+                    <input type="url" id="customUrlInput" maxlength="${MAX_URL_LENGTH}" inputmode="url"
+                        placeholder="Leave blank to use the database link"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <p id="urlError" class="text-xs text-red-500 mt-1 hidden"></p>
+                </div>
+                <div class="flex justify-end space-x-3">
+                    <button type="button" id="cancelPlantBtn" class="px-4 py-2 text-sm font-medium text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-100">Back</button>
+                    <button type="button" id="addConfirmedPlantBtn" class="px-4 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700">Add to List</button>
+                </div>`;
 
-                    /* Explicitly make the label container and its descendants visible */
-                    #label-container, #label-output, #label-output * {
-                        visibility: visible;
-                        display: block; /* Ensures container is rendered */
-                    }
-                                        
-                    /* Hide non-printable UI elements within the visible container chain */
-                    #controls-block, 
-                    #label-output-placeholder,
-                    #label-container h2 {
-                        display: none !important;
-                        visibility: hidden !important;
-                    }
-
-                    /* Reset main wrapper/body margins for edge-to-edge printing */
-                    .max-w-7xl {
-                        max-width: 100% !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
-
-                    body {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        background: white !important;
-                    }
-                                        
-                    /* Reset position for clean page flow */
-                    #label-container {
-                        position: relative; 
-                        left: 0;
-                        top: 0;
-                        width: 100%;
-                        padding: 0;
-                        margin: 0;
-                    }
-
-                    /* === 2. PAGE LAYOUT RULES (FIXED MARGIN) === */
-                    @page {
-                        size: ${size} ${orientation};
-                        margin: 0.4in; /* INCREASED MARGIN TO 0.4 INCH FOR SAFETY */
-                    }
-
-                    /* === 3. GRID LAYOUT RULES === */
-                    #label-output {
-                        display: grid;
-                        grid-template-columns: repeat(${columns}, 1fr);
-                        grid-template-rows: repeat(${rows}, 1fr);
-                        gap: 0.15in; /* Reduced gap slightly for tighter packing */
-                        width: 100%;
-                    }
-
-                    /* === 4. LABEL STYLING RULES === */
-                    .label-card {
-                        page-break-inside: avoid;
-                        border: 2px solid ${textColor} !important;
-                        background-color: ${bgColor} !important;
-                        color: ${textColor} !important;
-                        /* Crucial for printing colors */
-                        -webkit-print-color-adjust: exact;
-                        color-adjust: exact;
-                    }
-                    .footer-box {
-                        border-top-color: ${textColor} !important;
-                    }
-                    /* Ensure the custom header line respects theme color */
-                    .institution-name-box {
-                        border-bottom-color: ${textColor} !important;
-                    }
-
-                    /* Ensure text doesn't overflow */
-                    .label-card * {
-                        overflow-wrap: break-word;
-                        word-break: break-word;
-                    }
-                                        
-                    /* FIX: Lock QR Code Position */
-                    .label-content-wrapper {
-                        /* Force grid behavior */
-                        display: grid !important; 
-                        grid-template-columns: 1fr 100px !important;
-                    }
-                    .label-qr-code {
-                        /* Lock size and position */
-                        width: 100px !important;
-                        height: 100px !important;
-                        display: flex !important;
-                        justify-content: center !important;
-                        align-items: center !important;
-                    }
-
-                    /* === END === */
-                }
-            `;
-        }
-
-
-        /**
-         * Handle the print button click (relies on browser permissions)
-         */
-        function handlePrint() {
-            try {
-                const size = paperSizeSelect.value;
-                const orientation = paperOrientationSelect.value;
-                const columns = numColumnsSelectH.value;
-                const rows = numRowsSelectV.value;
-
-                if (labelOutput.children.length === 0) {
-                    // Using console.error instead of alert per guidelines
-                    console.error('Print failed: Please generate labels first.');
+            const urlInput = $('customUrlInput');
+            const urlError = $('urlError');
+            const submit = () => {
+                const raw = urlInput.value;
+                const url = normaliseUrl(raw);
+                if (url === undefined || raw.trim().length > MAX_URL_LENGTH) {
+                    urlError.textContent = `Enter a valid web address (up to ${MAX_URL_LENGTH} characters), or leave it blank.`;
+                    urlError.classList.remove('hidden');
+                    urlInput.focus();
                     return;
                 }
+                confirmAddPlant(plant, url);
+            };
 
-                console.log(`Updating print styles: ${size} ${orientation}, ${columns}x${rows}`);
+            $('cancelPlantBtn').onclick = () => {
+                els.plantDetailConfirm.classList.add('hidden');
+                els.searchResults.classList.remove('hidden');
+                els.plantSearch.focus();
+            };
+            $('addConfirmedPlantBtn').onclick = submit;
+            urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+            urlInput.focus();
+        }
 
-                updatePrintStyles(size, orientation, columns, rows);
+        function confirmAddPlant(plant, customUrl) {
+            if (selectedPlants.length >= MAX_LABELS) {
+                toast(`The list is full (${MAX_LABELS} plants).`, 'warn');
+                closeModal();
+                return;
+            }
+            selectedPlants.push({ binomial: plant.Binomial, customUrl });
+            saveSelectedPlants();
+            renderSelectedPlants();
+            toast(`Added ${plant.Binomial}.`, 'success');
 
-                // FIX: Added a microtask delay (50ms) to ensure CSS is applied
-                // before print dialog opens, fixing the "Loading Preview" or "White Page" issues.
-                console.log("Styles updated. Applying 50ms delay before printing...");
-                setTimeout(() => {
-                    window.print();
-                    console.log("Print dialog should be open.");
-                }, 50);
+            // Stay in the modal so several plants can be added in a row.
+            els.plantDetailConfirm.classList.add('hidden');
+            els.searchResults.classList.remove('hidden');
+            if (selectedPlants.length >= MAX_LABELS) {
+                closeModal();
+                return;
+            }
+            handleSearch();
+            els.plantSearch.focus();
+            els.plantSearch.select();
+        }
 
-            } catch (err) {
-                console.error("Error in handlePrint:", err);
+        // ================= LABELS =================
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text) node.textContent = text;
+            return node;
+        }
+
+        function buildBinomial(binomial) {
+            // Italicise genus + species; anything after (authority, var., cv.) stays upright.
+            const box = el('div', 'binomial-box');
+            const parts = binomial.split(/\s+/);
+            box.appendChild(el('span', 'italic', parts.slice(0, 2).join(' ')));
+            if (parts.length > 2) box.appendChild(document.createTextNode(' ' + parts.slice(2).join(' ')));
+            return box;
+        }
+
+        function errorCard(title, message) {
+            const card = el('div', 'label-card label-error');
+            card.appendChild(el('p', 'font-bold', title));
+            card.appendChild(el('p', '', message));
+            return card;
+        }
+
+        function makeQr(target, text, fg, bg) {
+            const options = { text, width: 200, height: 200, colorDark: fg, colorLight: bg };
+            try {
+                new QRCode(target, { ...options, correctLevel: QRCode.CorrectLevel.H });
+            } catch {
+                // qrcodejs throws "code length overflow" for some lengths at level H; M holds more data.
+                target.innerHTML = '';
+                new QRCode(target, { ...options, correctLevel: QRCode.CorrectLevel.M });
             }
         }
 
+        function generateLabels() {
+            els.labelOutput.innerHTML = '';
 
-        /**
-         * Download all generated labels as a single PNG image.
-         */
-        function downloadLabelsAsPng() {
-            console.log("Starting PNG download process...");
-            const targetElement = document.getElementById('label-output');
-
-            if (targetElement.children.length === 0) {
-                console.error('Download failed: Please generate labels first.');
+            if (!selectedPlants.length) {
+                els.labelOutputPlaceholder.classList.remove('hidden');
+                els.printControls.classList.add('hidden');
+                toast('Add some plants to the list first.', 'warn');
                 return;
             }
 
-            // Temporarily adjust layout for full screenshot capture (if labels span off screen)
-            targetElement.style.maxWidth = 'none';
-            targetElement.style.width = 'fit-content';
+            if (selectedPlants.length > MAX_LABELS) {
+                els.labelOutputPlaceholder.classList.add('hidden');
+                els.printControls.classList.add('hidden');
+                const card = errorCard('Error: Too Many Labels',
+                    `You have selected ${selectedPlants.length} plants. The maximum is ${MAX_LABELS} at a time. Please reduce your list and try again.`);
+                card.classList.add('md:col-span-2', 'lg:col-span-3');
+                els.labelOutput.appendChild(card);
+                return;
+            }
 
-            // Use html2canvas to render the entire output area
-            html2canvas(targetElement, {
-                scale: 2, // Use higher resolution for better quality
-                logging: false,
-                useCORS: true,
-                backgroundColor: bgColorPicker.value,
-            }).then(canvas => {
-                // Reset temporary styles
-                targetElement.style.maxWidth = '';
-                targetElement.style.width = '';
+            const bgColor = els.bgColor.value;
+            const textColor = els.textColor.value;
+            const institutionName = els.institutionName.value.trim();
+            const footerText = els.footerText.value.trim();
 
-                const link = document.createElement('a');
-                link.download = 'plant_labels_screenshot.png';
-                link.href = canvas.toDataURL('image/png');
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                console.log("PNG download triggered.");
-            }).catch(error => {
-                console.error("Error generating PNG:", error);
-                // alert('Error generating PNG image. Check the console for details.');
-            });
+            els.labelOutput.style.setProperty('--label-bg', bgColor);
+            els.labelOutput.style.setProperty('--label-fg', textColor);
+
+            const fragment = document.createDocumentFragment();
+            const qrJobs = [];
+            let built = 0;
+
+            for (const { binomial, customUrl } of selectedPlants) {
+                const plant = plantIndex.get(binomial);
+                if (!plant) {
+                    fragment.appendChild(errorCard('Error: Plant Not Found',
+                        `"${binomial}" could not be found in the database. It may have been renamed or deleted.`));
+                    continue;
+                }
+
+                const card = el('div', 'label-card');
+
+                if (institutionName) {
+                    const box = el('div', 'institution-name-box');
+                    box.appendChild(el('p', 'institution-name', institutionName));
+                    card.appendChild(box);
+                }
+
+                const content = el('div', 'label-content-wrapper');
+                const text = el('div', 'label-text');
+                text.appendChild(buildBinomial(plant.Binomial));
+                if (plant.Family) text.appendChild(el('p', 'family-name', plant.Family));
+                if (plant['Common Name']) text.appendChild(el('p', 'common-name', plant['Common Name']));
+                if (plant.Vernacular) text.appendChild(el('p', 'vernacular-name', plant.Vernacular));
+                content.appendChild(text);
+
+                const qrDiv = el('div', 'label-qr-code');
+                content.appendChild(qrDiv);
+                card.appendChild(content);
+
+                if (footerText) {
+                    const footer = el('div', 'footer-box');
+                    footer.appendChild(el('p', 'footer-note', footerText));
+                    card.appendChild(footer);
+                }
+
+                qrJobs.push([qrDiv, customUrl || plant.ShortURL || 'No Data', plant.Binomial]);
+                fragment.appendChild(card);
+                built++;
+            }
+
+            els.labelOutput.appendChild(fragment);
+
+            for (const [qrDiv, data, name] of qrJobs) {
+                try {
+                    makeQr(qrDiv, data, textColor, bgColor);
+                } catch (e) {
+                    console.error(`QR code failed for ${name}:`, e);
+                    qrDiv.textContent = 'QR Error';
+                }
+            }
+
+            els.labelOutputPlaceholder.classList.add('hidden');
+            els.printControls.classList.toggle('hidden', built === 0);
+            if (built) els.labelOutput.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
+        function printableLabels() {
+            return Array.from(els.labelOutput.querySelectorAll('.label-card:not(.label-error)'));
+        }
 
-        /**
-         * Download all generated labels as a multi-page PDF document.
-         */
-        async function downloadLabelsAsPdf() {
-            console.log("Starting PDF generation process...");
+        // ================= PAGE GEOMETRY (shared by print + PDF) =================
+        function pageLayout() {
+            const [w, h] = PAPER_MM[els.paperSize.value] || PAPER_MM.A4;
+            const landscape = els.paperOrientation.value === 'landscape';
+            const pageW = landscape ? h : w;
+            const pageH = landscape ? w : h;
+            const cols = parseInt(els.numColumns.value, 10) || 2;
+            const rows = parseInt(els.numRows.value, 10) || 5;
+            const cellW = (pageW - 2 * PAGE_MARGIN_MM - (cols - 1) * GAP_MM) / cols;
+            const cellH = (pageH - 2 * PAGE_MARGIN_MM - (rows - 1) * GAP_MM) / rows;
+            return { pageW, pageH, cols, rows, cellW, cellH };
+        }
 
-            if (typeof window.jspdf === 'undefined' || typeof html2canvas === 'undefined') {
-                console.error('PDF/Image libraries failed to load. Please try refreshing.');
+        // ================= PRINT =================
+        function handlePrint() {
+            if (!printableLabels().length) {
+                toast('Generate labels first.', 'warn');
                 return;
             }
+            const { cols, rows, cellH } = pageLayout();
+            // Each grid row is cell + gap tall, so rows land exactly on page breaks
+            // (row gaps at a page break are not reliable across browsers).
+            const rowTrack = cellH + GAP_MM - (GAP_MM / rows) - 0.3;
+            els.printStyles.textContent = `
+                @page { size: ${els.paperSize.value} ${els.paperOrientation.value}; margin: ${PAGE_MARGIN_MM}mm; }
+                @media print {
+                    #label-output {
+                        display: grid !important;
+                        grid-template-columns: repeat(${cols}, 1fr) !important;
+                        grid-auto-rows: ${rowTrack.toFixed(2)}mm !important;
+                        column-gap: ${GAP_MM}mm !important;
+                        row-gap: 0 !important;
+                    }
+                    #label-output > .label-card {
+                        height: ${(rowTrack - GAP_MM).toFixed(2)}mm;
+                    }
+                }`;
+            // Give the browser a frame to apply the new rules before the dialog snapshots the page.
+            requestAnimationFrame(() => setTimeout(() => window.print(), 50));
+        }
 
-            const {
-                jsPDF
-            } = window.jspdf;
-            const labels = Array.from(document.querySelectorAll('.label-card'));
-
-            if (labels.length === 0) {
-                console.error('Download failed: Please generate labels before downloading a PDF.');
+        // ================= PNG =================
+        async function downloadLabelsAsPng() {
+            if (!printableLabels().length) {
+                toast('Generate labels first.', 'warn');
                 return;
             }
-
-            const doc = new jsPDF({
-                orientation: paperOrientationSelect.value === 'landscape' ? 'l' : 'p',
-                unit: 'mm',
-                format: paperSizeSelect.value.toLowerCase() // 'a4', 'a3'
-            });
-
-            // Display loading message
-            const loadingMessage = document.createElement('div');
-            loadingMessage.id = 'loading-pdf';
-            loadingMessage.className = 'fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-[9999]';
-            loadingMessage.innerHTML = `<div class="bg-white p-6 rounded-xl shadow-2xl"><p class="text-lg font-semibold text-blue-600">Generating PDF... ${0}/${labels.length}</p><p class="text-sm text-gray-500">This might take a moment.</p></div>`;
-            document.body.appendChild(loadingMessage);
-
-
-            let yOffset = 10; // Initial vertical offset (margin)
-            const margin = 10; // INCREASED margin to 10mm (approx 0.4in)
-            const pageHeight = doc.internal.pageSize.getHeight();
-            const pageWidth = doc.internal.pageSize.getWidth();
-            const numCols = parseInt(numColumnsSelectH.value, 10) || 2;
-            const gap = 4; // 4mm gap between labels
-            const availableWidth = pageWidth - (2 * margin);
-            let imgWidth = (availableWidth - ((numCols - 1) * gap)) / numCols;
-
-            // Capture each label individually
-            for (let i = 0; i < labels.length; i++) {
-                const label = labels[i];
-
-                // Update progress
-                document.querySelector('#loading-pdf p:first-child').textContent = `Generating PDF... ${i + 1}/${labels.length}`;
-
-                // Create canvas from the label element
-                const canvas = await html2canvas(label, {
+            const target = els.labelOutput;
+            setBusy('Creating PNG...');
+            target.style.width = 'fit-content';
+            try {
+                await document.fonts.ready;
+                const canvas = await html2canvas(target, {
                     scale: 2,
                     logging: false,
                     useCORS: true,
-                    backgroundColor: bgColorPicker.value,
+                    backgroundColor: els.bgColor.value,
                 });
+                const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+                const url = URL.createObjectURL(blob);
+                const link = Object.assign(document.createElement('a'), { href: url, download: 'plant_labels.png' });
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) {
+                console.error('PNG export failed:', err);
+                toast('Could not create the PNG image.', 'error');
+            } finally {
+                target.style.width = '';
+                setBusy(null);
+            }
+        }
 
-                const imgData = canvas.toDataURL('image/png');
-                const imgProps = doc.getImageProperties(imgData);
-
-                // Calculate proportional height
-                let imgHeight = (imgProps.height * imgWidth) / imgProps.width;
-
-                const xPosition = margin + (i % numCols) * (imgWidth + gap);
-
-                // Check if we need a new page (only check if it's the start of a row)
-                if (i % numCols === 0) {
-                    // Estimate the height of the next row
-                    if (yOffset + imgHeight + gap > pageHeight - margin && i !== 0) {
-                        doc.addPage();
-                        yOffset = margin; // Reset yOffset for the new page
-                        console.log(`Added new page for label ${i + 1}`);
-                    }
-                }
-
-                // Add the image to the PDF
-                doc.addImage(imgData, 'PNG', xPosition, yOffset, imgWidth, imgHeight);
-
-                // Advance yOffset only at the end of a row or for the last item
-                if ((i + 1) % numCols === 0) {
-                    yOffset += imgHeight + gap;
-                }
+        // ================= PDF =================
+        async function downloadLabelsAsPdf() {
+            const labels = printableLabels();
+            if (!labels.length) {
+                toast('Generate labels first.', 'warn');
+                return;
             }
 
-            // Clean up loading message
-            document.body.removeChild(loadingMessage);
+            const { jsPDF } = window.jspdf;
+            const { cols, rows, cellW, cellH } = pageLayout();
+            const perPage = cols * rows;
+            const doc = new jsPDF({
+                orientation: els.paperOrientation.value === 'landscape' ? 'l' : 'p',
+                unit: 'mm',
+                format: els.paperSize.value.toLowerCase(),
+                compress: true,
+            });
 
-            // Save the PDF
-            doc.save('plant_labels.pdf');
-            console.log("PDF generated and download triggered.");
+            // Render every label at the cell's real size (96 px per inch) so the PDF
+            // matches the print layout regardless of how wide the screen is.
+            const PX_PER_MM = 96 / 25.4;
+            const sizeStyle = `width:${(cellW * PX_PER_MM).toFixed(1)}px;height:${(cellH * PX_PER_MM).toFixed(1)}px;overflow:hidden;`;
+
+            try {
+                await document.fonts.ready;
+                for (let i = 0; i < labels.length; i++) {
+                    setBusy(`Generating PDF... ${i + 1}/${labels.length}`);
+                    const original = labels[i].getAttribute('style');
+                    labels[i].setAttribute('style', (original || '') + sizeStyle);
+                    let canvas;
+                    try {
+                        canvas = await html2canvas(labels[i], {
+                            scale: 3,
+                            logging: false,
+                            useCORS: true,
+                            backgroundColor: null,
+                        });
+                    } finally {
+                        if (original === null) labels[i].removeAttribute('style');
+                        else labels[i].setAttribute('style', original);
+                    }
+
+                    const slot = i % perPage;
+                    if (i > 0 && slot === 0) doc.addPage();
+                    const col = slot % cols;
+                    const row = Math.floor(slot / cols);
+
+                    // Fit the label inside its cell without distorting it.
+                    const scale = Math.min(cellW / canvas.width, cellH / canvas.height);
+                    const w = canvas.width * scale;
+                    const h = canvas.height * scale;
+                    const x = PAGE_MARGIN_MM + col * (cellW + GAP_MM) + (cellW - w) / 2;
+                    const y = PAGE_MARGIN_MM + row * (cellH + GAP_MM);
+
+                    doc.addImage(canvas, 'PNG', x, y, w, h, undefined, 'FAST');
+                }
+                doc.save('plant_labels.pdf');
+            } catch (err) {
+                console.error('PDF export failed:', err);
+                toast('Could not create the PDF.', 'error');
+            } finally {
+                setBusy(null);
+            }
         }
+
+        // ================= EVENTS =================
+        function setupEventListeners() {
+            els.addPlantBtn.addEventListener('click', openModal);
+            els.closeModalBtn.addEventListener('click', closeModal);
+            els.plantModal.addEventListener('click', (e) => { if (e.target === els.plantModal) closeModal(); });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !els.plantModal.classList.contains('hidden')) closeModal();
+            });
+
+            els.plantSearch.addEventListener('input', debounce(handleSearch, 150));
+            els.searchResults.addEventListener('click', (e) => {
+                const item = e.target.closest('[data-binomial]');
+                const plant = item && plantIndex.get(item.dataset.binomial);
+                if (plant) selectPlant(plant);
+            });
+
+            els.selectedPlantsList.addEventListener('click', (e) => {
+                const btn = e.target.closest('.remove-plant-btn');
+                if (btn) removePlant(Number(btn.dataset.index));
+            });
+            els.resetListBtn.addEventListener('click', resetSelectedPlants);
+
+            const persist = debounce(saveSettings, 300);
+            settingInputs().forEach((input) => {
+                input.addEventListener('input', persist);
+                input.addEventListener('change', persist);
+            });
+
+            els.generateBtn.addEventListener('click', generateLabels);
+            els.printBtn.addEventListener('click', handlePrint);
+            els.downloadPngBtn.addEventListener('click', downloadLabelsAsPng);
+            els.downloadPdfBtn.addEventListener('click', downloadLabelsAsPdf);
+            els.retryBtn.addEventListener('click', loadPlantData);
+        }
+
+        // ================= START =================
+        (function init() {
+            const missing = [
+                ['PapaParse', window.Papa],
+                ['QRCode', window.QRCode],
+                ['html2canvas', window.html2canvas],
+                ['jsPDF', window.jspdf],
+            ].filter(([, lib]) => !lib).map(([name]) => name);
+
+            if (missing.length) {
+                showError(`Could not load ${missing.join(', ')}. Check your internet connection and refresh the page.`);
+                els.retryBtn.onclick = () => location.reload();
+                return;
+            }
+
+            loadSettings();
+            selectedPlants = loadSelectedPlants();
+            renderSelectedPlants();
+            setupEventListeners();
+            loadPlantData();
+        })();
     </script>
 </body>
 
